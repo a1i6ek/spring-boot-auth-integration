@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -24,12 +28,15 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriBuilder;
 
 import com.avtotet.api.security.AuthProperties;
@@ -46,6 +53,8 @@ import com.avtotet.api.security.AuthProperties;
 @Component
 public class AdminApiClient {
 
+	private static final Logger log = LoggerFactory.getLogger(AdminApiClient.class);
+
 	private static final String REGISTRATION = "admin-cli";
 	private static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
 	};
@@ -54,6 +63,7 @@ public class AdminApiClient {
 	private final AuthorizedClientServiceOAuth2AuthorizedClientManager tokens;
 	private final InMemoryOAuth2AuthorizedClientService cache;
 	private final RestClient http;
+	private final String keyId;
 
 	public AdminApiClient(AuthProperties auth, AdminApiProperties settings) {
 		this.settings = settings;
@@ -61,10 +71,12 @@ public class AdminApiClient {
 			this.tokens = null;
 			this.cache = null;
 			this.http = null;
+			this.keyId = null;
 			return;
 		}
 
 		AdminKeyFile key = AdminKeyFile.read(Path.of(settings.keyFile()), auth.issuer());
+		this.keyId = key.privateKey().getKeyID();
 		ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION)
 			.clientId(key.clientId())
 			.clientAuthenticationMethod(ClientAuthenticationMethod.PRIVATE_KEY_JWT)
@@ -174,11 +186,59 @@ public class AdminApiClient {
 				.build());
 		}
 		catch (RuntimeException e) {
-			throw new IdentityServerException(502,
-				"admin-cli could not get a token: check its key and that it is allowed the Admin API");
+			throw new IdentityServerException(502, whyNoToken(e));
 		}
 		if (client == null) throw new IdentityServerException(502, "admin-cli could not get a token");
 		return client.getAccessToken().getTokenValue();
+	}
+
+	/**
+	 * Asks for a token once the API is up, so a stale key or missing API access shows in the log
+	 * at start rather than at the first call. A warning, not a failure: the identity server may
+	 * simply not be up yet.
+	 */
+	@EventListener(ApplicationReadyEvent.class)
+	void checkAtStartUp() {
+		if (!enabled()) return;
+		try {
+			accessToken();
+			log.info("admin-cli got an Admin API token (key {}, {})", keyId, settings.scopes());
+		}
+		catch (IdentityServerException e) {
+			log.warn("admin-cli could not get an Admin API token: {}", e.getReason());
+		}
+	}
+
+	/** What the identity server said, in terms of what to change in the admin panel. */
+	private String whyNoToken(RuntimeException e) {
+		if (e instanceof OAuth2AuthorizationException refused) {
+			OAuth2Error error = withStatus(refused);
+			String said = error.getDescription() == null ? error.getErrorCode() : error.getErrorCode() + ": " + error.getDescription();
+			return switch (error.getErrorCode()) {
+				case "invalid_client" -> "the identity server does not accept admin-cli's key " + keyId
+					+ " (" + said + "). It was probably replaced in the panel: generate a new key and use the file it saves.";
+				case "invalid_scope", "invalid_target", "unauthorized_client", "access_denied" ->
+					"admin-cli is not allowed " + settings.scopes() + " of the Admin API (" + said
+						+ "). Give it them under API access → Admin API.";
+				default -> "the identity server refused admin-cli a token (" + said + ")";
+			};
+		}
+		return "admin-cli could not reach the identity server for a token";
+	}
+
+	/**
+	 * The token endpoint's error. Over HTTP/1.1 the JDK drops a 401's body, so Spring reports
+	 * invalid_token_response; the status still says what happened: 401 is the client's proof.
+	 */
+	private static OAuth2Error withStatus(OAuth2AuthorizationException refused) {
+		OAuth2Error error = refused.getError();
+		if (!"invalid_token_response".equals(error.getErrorCode())) return error;
+		for (Throwable cause = refused.getCause(); cause != null; cause = cause.getCause()) {
+			if (cause instanceof RestClientResponseException response && response.getStatusCode().value() == 401) {
+				return new OAuth2Error("invalid_client", "401 from the token endpoint", null);
+			}
+		}
+		return error;
 	}
 
 	private static final class TokenRefused extends RuntimeException {

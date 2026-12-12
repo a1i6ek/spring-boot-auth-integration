@@ -104,6 +104,10 @@ class AdminApiClientTests {
 				answer(exchange, 401, "{\"error\":\"invalid_client\"}");
 				return;
 			}
+			if (!"users.read".equals(form.get("scope"))) {
+				answer(exchange, 400, "{\"error\":\"invalid_scope\",\"error_description\":\"not allowed\"}");
+				return;
+			}
 		}
 		catch (Exception e) {
 			answer(exchange, 401, "{\"error\":\"invalid_client\"}");
@@ -178,9 +182,20 @@ class AdminApiClientTests {
 	void aKeyTheServerDoesNotKnowGetsNoToken() throws Exception {
 		ECKey stranger = new ECKeyGenerator(Curve.P_256).keyID("k-admin").algorithm(JWSAlgorithm.ES256).generate();
 		assertThatThrownBy(() -> client(keyFile(stranger.toJSONObject(), issuer)).users("", 10))
-			.isInstanceOfSatisfying(IdentityServerException.class,
-				e -> assertThat(e.getStatusCode().value()).isEqualTo(502));
+			.isInstanceOfSatisfying(IdentityServerException.class, e -> {
+				assertThat(e.getStatusCode().value()).isEqualTo(502);
+				assertThat(e.getReason()).contains("does not accept admin-cli's key k-admin", "generate a new key");
+			});
 		assertThat(tokensIssued).hasValue(0);
+	}
+
+	@Test
+	void aScopeNotAllowedSaysWhereToAllowIt() throws Exception {
+		AdminApiClient client = new AdminApiClient(AuthProperties.of(issuer, "http://store.test"),
+			new AdminApiProperties(issuer, keyFile(key.toJSONObject(), issuer).toString(), List.of("users.write")));
+		assertThatThrownBy(() -> client.users("", 10))
+			.isInstanceOfSatisfying(IdentityServerException.class,
+				e -> assertThat(e.getReason()).contains("not allowed [users.write]", "API access → Admin API"));
 	}
 
 	@Test
@@ -196,7 +211,9 @@ class AdminApiClientTests {
 			.hasMessageContaining("public key");
 		assertThatThrownBy(() -> client(keyFile(key.toJSONObject(), "https://id.elsewhere.test")))
 			.hasMessageContaining("was made at https://id.elsewhere.test");
-		assertThatThrownBy(() -> client(dir.resolve("missing.json"))).hasMessageContaining("cannot be read");
+		assertThatThrownBy(() -> client(dir.resolve("missing.json")))
+			.isInstanceOf(AdminKeyFileException.class)
+			.hasMessageContaining("there is no file at " + dir.resolve("missing.json").toAbsolutePath());
 	}
 
 	@Test

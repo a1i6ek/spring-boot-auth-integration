@@ -20,15 +20,21 @@ record AdminKeyFile(String clientId, JWK privateKey, String issuer, String token
 	private static final Set<String> SIGNING_ALGORITHMS = Set.of("ES256", "PS256", "RS256");
 
 	static AdminKeyFile read(Path file, String expectedIssuer) {
+		Path where = file.toAbsolutePath().normalize();
+		if (!Files.isRegularFile(where)) {
+			throw new AdminKeyFileException("ADMIN_CLI_KEY_FILE names " + file + ", but there is no file at " + where
+				+ " (the API runs in " + Path.of("").toAbsolutePath() + ")");
+		}
 		Map<String, Object> json;
 		try {
-			json = JSONObjectUtils.parse(Files.readString(file));
+			json = JSONObjectUtils.parse(Files.readString(where));
 		}
 		catch (IOException e) {
-			throw new IllegalStateException("store.admin-api.key-file (ADMIN_CLI_KEY_FILE) cannot be read: " + file, e);
+			throw new AdminKeyFileException(where + " cannot be read: " + e.getMessage(),
+				"Let the user the API runs as read it (chmod 600, owned by that user).");
 		}
 		catch (ParseException e) {
-			throw new IllegalStateException("store.admin-api.key-file is not the JSON key file the admin panel saves: " + file);
+			throw new AdminKeyFileException(where + " is not the JSON key file the admin panel saves");
 		}
 
 		String clientId = text(json, "client_id");
@@ -41,25 +47,26 @@ record AdminKeyFile(String clientId, JWK privateKey, String issuer, String token
 			key = JWK.parse(jwk);
 		}
 		catch (ParseException | ClassCastException | NullPointerException e) {
-			throw new IllegalStateException("store.admin-api.key-file holds no private_key JWK: " + file);
+			throw new AdminKeyFileException(where + " holds no private_key: use the file the admin panel saved");
 		}
 
 		if (!key.isPrivate()) {
-			throw new IllegalStateException("store.admin-api.key-file holds a public key; it needs the private half");
+			throw new AdminKeyFileException(where + " holds a public key; the API needs the private half the panel saved");
 		}
 		if (key.getKeyID() == null || key.getAlgorithm() == null || !SIGNING_ALGORITHMS.contains(key.getAlgorithm().getName())) {
-			throw new IllegalStateException("store.admin-api.key-file: the key needs a kid and an ES256, PS256 or RS256 alg");
+			throw new AdminKeyFileException(where + ": the key needs a kid and an ES256, PS256 or RS256 alg");
 		}
 		if (!expectedIssuer.equals(issuer)) {
 			// A key made at another identity server (staging, a colleague's machine) would only be refused there.
-			throw new IllegalStateException("store.admin-api.key-file was made at " + issuer + ", not at " + expectedIssuer);
+			throw new AdminKeyFileException(where + " was made at " + issuer + ", not at " + expectedIssuer,
+				"Use a key generated in this identity server's admin panel (" + expectedIssuer + "), or set ISSUER to the one it was made at.");
 		}
 		return new AdminKeyFile(clientId, key, issuer, tokenEndpoint);
 	}
 
 	private static String text(Map<String, Object> json, String name) {
 		if (!(json.get(name) instanceof String value) || value.isBlank()) {
-			throw new IllegalStateException("store.admin-api.key-file has no " + name + ": use the file the admin panel saved");
+			throw new AdminKeyFileException("the key file has no " + name + ": use the file the admin panel saved");
 		}
 		return value;
 	}

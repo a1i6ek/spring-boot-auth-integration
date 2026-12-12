@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +25,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.avtotet.api.identity.AdminApiClient;
 import com.avtotet.api.identity.IdentityServerException;
 import com.avtotet.api.identity.IdentityServerClient;
+import org.hamcrest.Matchers;
+import org.mockito.Mockito;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,7 +49,7 @@ class AuthExamplesTests {
 	}
 
 	private static List<GrantedAuthority> authorities(String scope, String... roles) {
-		var all = new java.util.ArrayList<GrantedAuthority>();
+		var all = new ArrayList<GrantedAuthority>();
 		for (String s : scope.split(" ")) all.add(new SimpleGrantedAuthority("SCOPE_" + s));
 		for (String r : roles) all.add(new SimpleGrantedAuthority("ROLE_" + r));
 		return all;
@@ -70,7 +73,7 @@ class AuthExamplesTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.subject").value("ada"))
 			.andExpect(jsonPath("$.clientId").value("store-web"))
-			.andExpect(jsonPath("$.scopes").value(org.hamcrest.Matchers.contains("openid", "store.read")))
+			.andExpect(jsonPath("$.scopes").value(Matchers.contains("openid", "store.read")))
 			.andExpect(jsonPath("$.roles[0]").value("store-admin"))
 			.andExpect(jsonPath("$.token").doesNotExist());
 	}
@@ -91,7 +94,7 @@ class AuthExamplesTests {
 
 	/** A token with roles in both claims, and authorities as TokenAuthorities makes them. */
 	private static JwtRequestPostProcessor withRoles(List<String> roles, List<String> globalRoles) {
-		var authorities = new java.util.ArrayList<GrantedAuthority>();
+		var authorities = new ArrayList<GrantedAuthority>();
 		roles.forEach(r -> authorities.add(new SimpleGrantedAuthority("ROLE_" + r)));
 		globalRoles.forEach(r -> authorities.add(new SimpleGrantedAuthority("GLOBAL_ROLE_" + r)));
 		return jwt()
@@ -123,9 +126,9 @@ class AuthExamplesTests {
 		mvc.perform(get("/api/examples/admin-now").with(token)).andExpect(status().isBadGateway());
 
 		// not in the token: refused without asking
-		org.mockito.Mockito.clearInvocations(adminApi);
+		Mockito.clearInvocations(adminApi);
 		mvc.perform(get("/api/examples/admin-now").with(withRoles(List.of(), List.of()))).andExpect(status().isForbidden());
-		org.mockito.Mockito.verify(adminApi, org.mockito.Mockito.never()).currentRoles(anyString(), anyString());
+		Mockito.verify(adminApi, Mockito.never()).currentRoles(anyString(), anyString());
 	}
 
 	@Test
@@ -135,7 +138,7 @@ class AuthExamplesTests {
 		mvc.perform(get("/api/examples/roles").with(withRoles(List.of("support"), List.of("staff"))))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.inToken.roles[0]").value("support"))
-			.andExpect(jsonPath("$.now.roles").value(org.hamcrest.Matchers.contains("editor", "support")))
+			.andExpect(jsonPath("$.now.roles").value(Matchers.contains("editor", "support")))
 			.andExpect(jsonPath("$.changedSinceToken").value(true));
 	}
 

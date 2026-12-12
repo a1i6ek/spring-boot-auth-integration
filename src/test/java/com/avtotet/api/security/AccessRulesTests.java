@@ -19,6 +19,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.web.servlet.MockMvc;
+import org.hamcrest.Matchers;
 
 /** Who may call what: anonymous, by scope, by the admin role, and only one's own orders. */
 @SpringBootTest
@@ -47,7 +48,7 @@ class AccessRulesTests {
 	void anythingElseNeedsAToken() throws Exception {
 		mvc.perform(get("/api/likes"))
 			.andExpect(status().isUnauthorized())
-			.andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")));
+			.andExpect(header().string("WWW-Authenticate", Matchers.startsWith("Bearer")));
 		mvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/me/token")).andExpect(status().isUnauthorized());
 	}

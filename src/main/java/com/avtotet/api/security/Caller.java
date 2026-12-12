@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import org.springframework.security.oauth2.jwt.Jwt;
 
@@ -97,7 +98,7 @@ public record Caller(
 	private static Set<String> names(Jwt jwt, String claim) {
 		if (!(jwt.getClaims().get(claim) instanceof List<?> values)) return Set.of();
 		return values.stream().filter(String.class::isInstance).map(String.class::cast)
-			.filter(name -> !name.isBlank()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+			.filter(name -> !name.isBlank()).collect(Collectors.toUnmodifiableSet());
 	}
 
 	private static <T> List<T> orEmpty(List<T> values) {

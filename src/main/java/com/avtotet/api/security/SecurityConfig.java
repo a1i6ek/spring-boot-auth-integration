@@ -85,11 +85,9 @@ public class SecurityConfig {
 	void summarise(ApplicationReadyEvent ready) {
 		Environment env = ready.getApplicationContext().getEnvironment();
 		AuthProperties auth = ready.getApplicationContext().getBean(AuthProperties.class);
-		var adminApi = ready.getApplicationContext().getBean(com.avtotet.api.identity.AdminApiProperties.class);
-		log.info("Accepting access tokens from {} for {} (keys: {}); admin role {}; introspection {}; Admin API {}; example routes {}",
+		log.info("Accepting access tokens from {} for {} (keys: {}); admin role {}; introspection {}; example routes {}",
 			auth.issuer(), auth.audience(), auth.jwksUri(), auth.adminRole(),
 			auth.introspection().enabled() ? "on" : "off",
-			adminApi.enabled() ? "as admin-cli at " + adminApi.url() + " " + adminApi.scopes() : "off",
 			env.getProperty("store.examples.enabled", Boolean.class, false) ? "on" : "off");
 	}
 }

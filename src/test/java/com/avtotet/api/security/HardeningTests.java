@@ -12,7 +12,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
+import org.hamcrest.Matchers;
 
 /** What every answer carries, and what is never exposed. */
 @SpringBootTest
@@ -29,13 +31,13 @@ class HardeningTests {
 			.andExpect(header().string("Referrer-Policy", "no-referrer"))
 			.andExpect(header().string("X-Content-Type-Options", "nosniff"))
 			.andExpect(header().string("X-Frame-Options", "DENY"))
-			.andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+			.andExpect(header().string("Cache-Control", Matchers.containsString("no-store")));
 	}
 
 	@Test
 	void httpsAnswersAddHsts() throws Exception {
 		mvc.perform(get("/api/products").secure(true))
-			.andExpect(header().string("Strict-Transport-Security", org.hamcrest.Matchers.startsWith("max-age=")));
+			.andExpect(header().string("Strict-Transport-Security", Matchers.startsWith("max-age=")));
 	}
 
 	@Test
@@ -58,14 +60,14 @@ class HardeningTests {
 	void nothingElseOfActuatorIsReachable(String path) throws Exception {
 		// 401 without a token; with one, still nothing there.
 		mvc.perform(get(path)).andExpect(status().isUnauthorized());
-		mvc.perform(get(path).with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()))
+		mvc.perform(get(path).with(SecurityMockMvcRequestPostProcessors.jwt()))
 			.andExpect(status().isNotFound());
 	}
 
 	@Test
 	void errorsDoNotShowInternals() throws Exception {
 		mvc.perform(get("/api/products/not-a-number"))
-			.andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Exception"))))
-			.andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("at com."))));
+			.andExpect(content().string(Matchers.not(Matchers.containsString("Exception"))))
+			.andExpect(content().string(Matchers.not(Matchers.containsString("at com."))));
 	}
 }

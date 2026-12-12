@@ -1,12 +1,11 @@
 package com.avtotet.api.identity;
 
-import java.time.Duration;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -31,14 +30,8 @@ public class IdentityServerClient {
 
 	public IdentityServerClient(AuthProperties auth) {
 		this.auth = auth;
-		// HTTP/1.1 (HttpURLConnection): the JDK client asks plain http to upgrade to HTTP/2, which
-		// some development servers never answer. Short timeouts: a slow identity server should
-		// fail this request, not hold its thread.
-		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-		factory.setConnectTimeout(Duration.ofSeconds(2));
-		factory.setReadTimeout(Duration.ofSeconds(5));
 		this.http = RestClient.builder()
-			.requestFactory(factory)
+			.requestFactory(IdentityHttp.requestFactory())
 			.defaultHeader("Accept", MediaType.APPLICATION_JSON_VALUE)
 			.build();
 	}
@@ -114,7 +107,7 @@ public class IdentityServerClient {
 	}
 
 	/** Unreachable, timed out or not JSON: 502, naming what failed but not the details. */
-	private static Map<String, Object> call(String what, java.util.function.Supplier<Map<String, Object>> request) {
+	private static Map<String, Object> call(String what, Supplier<Map<String, Object>> request) {
 		try {
 			Map<String, Object> body = request.get();
 			if (body == null) throw new IdentityServerException(502, "the identity server sent nothing for " + what);

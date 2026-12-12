@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -55,12 +56,12 @@ public class AuthExamplesController {
 	@GetMapping("/roles")
 	public Map<String, Object> roles(Caller caller) {
 		var answer = new LinkedHashMap<String, Object>();
-		answer.put("inToken", Map.of("roles", new java.util.TreeSet<>(caller.roles()),
-			"globalRoles", new java.util.TreeSet<>(caller.globalRoles()), "issuedAt", String.valueOf(caller.issuedAt())));
+		answer.put("inToken", Map.of("roles", new TreeSet<>(caller.roles()),
+			"globalRoles", new TreeSet<>(caller.globalRoles()), "issuedAt", String.valueOf(caller.issuedAt())));
 		if (adminApi.enabled()) {
 			AdminApiClient.CurrentRoles now = adminApi.currentRoles(caller.subject(), caller.clientId());
-			answer.put("now", Map.of("roles", new java.util.TreeSet<>(now.roles()),
-				"globalRoles", new java.util.TreeSet<>(now.globalRoles())));
+			answer.put("now", Map.of("roles", new TreeSet<>(now.roles()),
+				"globalRoles", new TreeSet<>(now.globalRoles())));
 			answer.put("changedSinceToken", !now.roles().equals(caller.roles()) || !now.globalRoles().equals(caller.globalRoles()));
 		}
 		else {

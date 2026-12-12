@@ -22,7 +22,10 @@ src/main/java/com/avtotet/api/security/
   CallerArgumentResolver   lets a controller take `Caller caller` or `Optional<Caller> caller`
 src/main/java/com/avtotet/api/identity/
   IdentityServerClient     discovery, userinfo, introspection (RFC 7662) and keys; failures → 502
-  AdminApiClient           the Admin API as admin-cli: client_credentials, private_key_jwt, tokens kept and renewed
+  AdminApiClient           the Admin API as admin-cli: users, roles now
+  AdminCliTokens           admin-cli's tokens: client_credentials, private_key_jwt, kept and renewed
+  AdminKeyFile             reads and checks the key file the admin panel saves
+  RoleCheck                @roleCheck.holdsNow: a role in the token and still held
   AdminApiProperties       store.admin-api: url, key-file, scopes
 src/main/java/com/avtotet/api/examples/
   AuthExamplesController   /api/examples/*: routes to play with, one way of checking each

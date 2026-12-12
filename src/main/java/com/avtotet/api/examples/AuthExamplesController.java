@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.avtotet.api.identity.AdminApiClient;
 import com.avtotet.api.identity.IdentityServerClient;
 import com.avtotet.api.security.AuthUtils;
 import com.avtotet.api.security.Authorize;
@@ -31,9 +32,28 @@ import com.avtotet.api.security.Caller;
 public class AuthExamplesController {
 
 	private final IdentityServerClient identity;
+	private final AdminApiClient adminApi;
 
-	public AuthExamplesController(IdentityServerClient identity) {
+	public AuthExamplesController(IdentityServerClient identity, AdminApiClient adminApi) {
 		this.identity = identity;
+		this.adminApi = adminApi;
+	}
+
+	/**
+	 * The caller's own record, read through the Admin API as admin-cli. Only their own: the token
+	 * is admin-cli's, so this route decides whose record may be read, and it is the caller's.
+	 */
+	@GetMapping("/admin-api/me")
+	public Map<String, Object> adminApiMe(Caller caller) {
+		return adminApi.user(caller.subject());
+	}
+
+	/** People found through the Admin API: only for the store's admin role. */
+	@GetMapping("/admin-api/users")
+	@PreAuthorize("@access.isAdmin(authentication)")
+	public Map<String, Object> adminApiUsers(@RequestParam(defaultValue = "") String search,
+		@RequestParam(defaultValue = "10") int limit) {
+		return adminApi.users(search, limit);
 	}
 
 	/** Open to everyone; says who is calling when a token came along. */

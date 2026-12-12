@@ -79,12 +79,12 @@ public record AuthProperties(
 	}
 
 	/** Unset, or an environment variable that was never set (application-prod.yaml has no defaults). */
-	private static boolean missing(String value) {
+	public static boolean missing(String value) {
 		return value == null || value.isBlank() || value.startsWith("${");
 	}
 
-	/** An absolute http(s) URL; https unless it is on this machine, so keys cannot be swapped in transit. */
-	private static String checkUrl(String name, String value) {
+	/** An absolute http(s) URL; https unless it is on this machine, so nothing can be swapped in transit. */
+	public static String checkUrl(String name, String value) {
 		if (missing(value)) {
 			throw new IllegalArgumentException(name + " is required");
 		}

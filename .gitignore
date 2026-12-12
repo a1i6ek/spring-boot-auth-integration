@@ -36,3 +36,8 @@ build/
 .env
 .env.*
 !.env.example
+
+### Keys: private halves never go in git ###
+secrets/
+*-key.json
+*.pem

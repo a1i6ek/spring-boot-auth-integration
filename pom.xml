@@ -43,6 +43,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!-- Tokens for the identity server's Admin API, as admin-cli (client_credentials, private_key_jwt). -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-client</artifactId>
+		</dependency>
 		<!-- /actuator/health for load balancers; nothing else is exposed (application.yaml). -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

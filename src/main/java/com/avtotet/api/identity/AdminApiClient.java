@@ -1,0 +1,208 @@
+package com.avtotet.api.identity;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.FormHttpMessageConverter;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProviderBuilder;
+import org.springframework.security.oauth2.client.endpoint.NimbusJwtClientAuthenticationParametersConverter;
+import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.RestClientClientCredentialsTokenResponseClient;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriBuilder;
+
+import com.avtotet.api.security.AuthProperties;
+
+/**
+ * The identity server's Admin API, called as {@code admin-cli}: a machine application that gets
+ * its own tokens ({@code client_credentials}), proving itself with a JWT signed by its private
+ * key ({@code private_key_jwt}). Tokens last at most 15 minutes; Spring Security's client keeps
+ * the current one and asks for the next a minute before it runs out.
+ *
+ * <p>The token speaks for admin-cli, not for whoever called this API: put every route that uses
+ * it behind a check of who may (the examples need the store's admin role).
+ */
+@Component
+public class AdminApiClient {
+
+	private static final String REGISTRATION = "admin-cli";
+	private static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
+	};
+
+	private final AdminApiProperties settings;
+	private final AuthorizedClientServiceOAuth2AuthorizedClientManager tokens;
+	private final InMemoryOAuth2AuthorizedClientService cache;
+	private final RestClient http;
+
+	public AdminApiClient(AuthProperties auth, AdminApiProperties settings) {
+		this.settings = settings;
+		if (!settings.enabled()) {
+			this.tokens = null;
+			this.cache = null;
+			this.http = null;
+			return;
+		}
+
+		AdminKeyFile key = AdminKeyFile.read(Path.of(settings.keyFile()), auth.issuer());
+		ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION)
+			.clientId(key.clientId())
+			.clientAuthenticationMethod(ClientAuthenticationMethod.PRIVATE_KEY_JWT)
+			.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+			.tokenUri(key.tokenEndpoint())
+			.scope(settings.scopes())
+			.build();
+		var registrations = new InMemoryClientRegistrationRepository(registration);
+		this.cache = new InMemoryOAuth2AuthorizedClientService(registrations);
+
+		var tokenClient = new RestClientClientCredentialsTokenResponseClient();
+		tokenClient.setRestClient(tokenEndpointClient());
+		var assertion = new NimbusJwtClientAuthenticationParametersConverter<OAuth2ClientCredentialsGrantRequest>(
+			(Function<ClientRegistration, com.nimbusds.jose.jwk.JWK>) ignored -> key.privateKey());
+		// The identity server takes an assertion addressed to the issuer, not to its token endpoint.
+		assertion.setJwtClientAssertionCustomizer(context -> context.getClaims().audience(List.of(key.issuer())));
+		tokenClient.addParametersConverter(assertion);
+		tokenClient.addParametersConverter(request -> {
+			MultiValueMap<String, String> resource = new LinkedMultiValueMap<>();
+			resource.add("resource", AdminApiProperties.RESOURCE); // tokens are for one API (RFC 8707)
+			return resource;
+		});
+
+		this.tokens = new AuthorizedClientServiceOAuth2AuthorizedClientManager(registrations, cache);
+		this.tokens.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
+			.clientCredentials(credentials -> credentials
+				.accessTokenResponseClient(tokenClient)
+				.clockSkew(Duration.ofSeconds(60)))
+			.build());
+
+		this.http = RestClient.builder()
+			.baseUrl(settings.url() + "/api/v1/admin")
+			.requestFactory(requestFactory())
+			.defaultHeader("Accept", MediaType.APPLICATION_JSON_VALUE)
+			.build();
+	}
+
+	public boolean enabled() {
+		return settings.enabled();
+	}
+
+	/** The permissions asked for, as configured. */
+	public List<String> scopes() {
+		return settings.scopes();
+	}
+
+	/** A page of users: {@code GET /users} (users.read). */
+	public Map<String, Object> users(String search, int limit) {
+		return get(uri -> uri.path("/users")
+			.queryParamIfPresent("search", java.util.Optional.ofNullable(search).filter(s -> !s.isBlank()))
+			.queryParam("limit", Math.clamp(limit, 1, 200))
+			.build());
+	}
+
+	/** One user, with social accounts, password and two-step: {@code GET /users/:id} (users.read). */
+	public Map<String, Object> user(String id) {
+		return get(uri -> uri.path("/users/{id}").build(id));
+	}
+
+	/** What tokens for the user would carry: {@code GET /users/:id/roles} (users.read). */
+	public Map<String, Object> rolesOf(String id) {
+		return get(uri -> uri.path("/users/{id}/roles").build(id));
+	}
+
+	private Map<String, Object> get(Function<UriBuilder, java.net.URI> uri) {
+		if (!enabled()) {
+			throw new IdentityServerException(501,
+				"the Admin API is not set up: set ADMIN_CLI_KEY_FILE to admin-cli's key file");
+		}
+		try {
+			Map<String, Object> answer = send(uri);
+			return answer == null ? Map.of() : answer;
+		}
+		catch (TokenRefused e) {
+			// Revoked, or the key or its permissions changed: forget the token and ask once more.
+			cache.removeAuthorizedClient(REGISTRATION, REGISTRATION);
+			return send(uri);
+		}
+		catch (RestClientException e) {
+			throw new IdentityServerException(502, "the Admin API could not be reached");
+		}
+	}
+
+	private Map<String, Object> send(Function<UriBuilder, java.net.URI> uri) {
+		return http.get()
+			.uri(uri)
+			.headers(headers -> headers.setBearerAuth(accessToken()))
+			.retrieve()
+			.onStatus(status -> status.value() == 401, (request, response) -> {
+				throw new TokenRefused();
+			})
+			.onStatus(HttpStatusCode::isError, (request, response) -> {
+				int status = response.getStatusCode().value();
+				// A 403 is admin-cli's missing permission, not the caller's: a setup problem upstream.
+				throw new IdentityServerException(status == 404 ? 404 : 502,
+					status == 403 ? "admin-cli is not allowed this: give it the permission under API access"
+						: status == 404 ? "not found" : "the Admin API answered " + status);
+			})
+			.body(JSON);
+	}
+
+	private String accessToken() {
+		OAuth2AuthorizedClient client;
+		try {
+			client = tokens.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(REGISTRATION)
+				.principal(REGISTRATION) // the token is admin-cli's own, whoever triggered the call
+				.build());
+		}
+		catch (RuntimeException e) {
+			throw new IdentityServerException(502,
+				"admin-cli could not get a token: check its key and that it is allowed the Admin API");
+		}
+		if (client == null) throw new IdentityServerException(502, "admin-cli could not get a token");
+		return client.getAccessToken().getTokenValue();
+	}
+
+	private static final class TokenRefused extends RuntimeException {
+		TokenRefused() {
+			super("the Admin API refused admin-cli's token", null, false, false);
+		}
+	}
+
+	/** HTTP/1.1, short timeouts: see IdentityServerClient. */
+	private static SimpleClientHttpRequestFactory requestFactory() {
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(Duration.ofSeconds(2));
+		factory.setReadTimeout(Duration.ofSeconds(5));
+		return factory;
+	}
+
+	/** What Spring Security's token client needs: form out, token answer in, OAuth errors read. */
+	private static RestClient tokenEndpointClient() {
+		return RestClient.builder()
+			.requestFactory(requestFactory())
+			.configureMessageConverters(converters -> converters
+				.addCustomConverter(new FormHttpMessageConverter())
+				.addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
+			.defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
+			.build();
+	}
+}

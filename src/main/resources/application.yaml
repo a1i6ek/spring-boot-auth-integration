@@ -13,6 +13,10 @@ store:
     introspection:                                    # optional, both or neither: see AuthProperties
       client-id: ${INTROSPECTION_CLIENT_ID:}
       client-secret: ${INTROSPECTION_CLIENT_SECRET:}
+  admin-api:                                          # the Admin API as admin-cli; off until key-file is set
+    url: ${ADMIN_API_URL:http://localhost:5174}       # the admin panel; the API is under /api/v1/admin
+    key-file: ${ADMIN_CLI_KEY_FILE:}                  # admin-cli-key.json, saved by the panel (never in git)
+    scopes: ${ADMIN_API_SCOPES:users.read}            # comma-separated; only what this API uses
   examples:
     enabled: ${EXAMPLES_ENABLED:true}                 # /api/examples/*, to play with; off in production
 

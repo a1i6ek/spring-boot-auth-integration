@@ -22,6 +22,8 @@ src/main/java/com/avtotet/api/security/
   CallerArgumentResolver   lets a controller take `Caller caller` or `Optional<Caller> caller`
 src/main/java/com/avtotet/api/identity/
   IdentityServerClient     discovery, userinfo, introspection (RFC 7662) and keys; failures → 502
+  AdminApiClient           the Admin API as admin-cli: client_credentials, private_key_jwt, tokens kept and renewed
+  AdminApiProperties       store.admin-api: url, key-file, scopes
 src/main/java/com/avtotet/api/examples/
   AuthExamplesController   /api/examples/*: routes to play with, one way of checking each
 ```
@@ -56,6 +58,33 @@ identity.userinfo(caller.token());                  // the person's profile, fro
 
 The store web app's **Playground** page calls each of them. With curl:
 `curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me`.
+
+## The Admin API, as admin-cli
+
+The API can call the identity server's Admin API as its own service, `admin-cli`: a machine
+application that gets 15-minute tokens with `client_credentials`, signing each request with its
+private key (`private_key_jwt`). Spring Security's OAuth 2 client keeps the token and asks for
+the next one before it runs out.
+
+1. Admin panel → Applications → **admin-cli** → Credentials → **Generate a new key**. The browser
+   saves `admin-cli-key.json`; the server keeps only the public half.
+2. **API access** → Admin API → tick only what the API needs (`users.read` for the examples).
+3. Move the file out of Downloads, readable only by you (git ignores `*-key.json`):
+
+   ```sh
+   mkdir -p secrets && mv ~/Downloads/admin-cli-key.json secrets/ && chmod 600 secrets/admin-cli-key.json
+   ADMIN_CLI_KEY_FILE=secrets/admin-cli-key.json ./mvnw spring-boot:run
+   ```
+
+The start-up line then says `Admin API as admin-cli at http://localhost:5174 [users.read]`. The
+file is checked at start: a public key, a key made at another issuer or a missing file stops the
+API with the reason.
+
+The token speaks for admin-cli, not for the person calling this API, so every route using it
+decides who may: `/api/examples/admin-api/me` reads only the caller's own record, and
+`/api/examples/admin-api/users` needs the store's admin role. When admin-cli lacks a permission,
+the answer is 502 with the reason (`give it the permission under API access`): it is a setup
+problem, not the caller's.
 
 ## Configuration
 
@@ -155,14 +184,15 @@ not seen (rotation), and retried once. Tokens must be signed RS256, PS256 or ES2
 
 `./mvnw test`:
 
-| Class                       | Proves                                                                                                                                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AuthPropertiesTests`       | settings: https unless localhost, no trailing slash, issuer and audience required, introspection both or neither, the secret never printed                                                      |
-| `HardeningTests`            | the security headers, HSTS over https, no CORS, health says only UP, the rest of actuator unreachable, errors without internals                                                                 |
-| `ProductionProfileTests`    | the prod profile takes ISSUER and API_RESOURCE from the environment and has no example routes                                                                                                   |
-| `AuthExamplesTests`         | each example route: 401, 403 and 200 as the token allows; the token never echoed; discovery and keys show only public fields                                                                    |
-| `IdentityServerClientTests` | against a stand-in server: userinfo carries the bearer token, introspection authenticates as the API, a refusal is 401, unreachable is 502, another issuer is refused                           |
-| `CallerTests`               | claims read from a token; scope and role questions; the token never in `toString`                                                                                                               |
-| `JwtDecoderTests`           | against keys served over HTTP: a good token passes; an ID token, no `typ`, another key with the same `kid`, another issuer or API, an expired token, HS256, `alg: none` and garbage are refused |
-| `AccessRulesTests`          | anonymous routes, 401 without a token, scopes per route, the admin role for the catalogue, someone else's order is 404                                                                          |
-| `TokenChecksTests`          | the RFC 9068 validator, and scopes and roles becoming authorities                                                                                                                               |
+| Class                       | Proves                                                                                                                                                                                                                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AdminApiClientTests`       | against a stand-in server that checks the assertion (key, kid, iss, sub, aud, jti once, 5 min) and resource: a token is fetched once and reused, a refused one replaced once, an unknown key gets none, a missing permission says what to grant, a wrong key file stops start-up, the private key never printed |
+| `AuthPropertiesTests`       | settings: https unless localhost, no trailing slash, issuer and audience required, introspection both or neither, the secret never printed                                                                                                                                                                      |
+| `HardeningTests`            | the security headers, HSTS over https, no CORS, health says only UP, the rest of actuator unreachable, errors without internals                                                                                                                                                                                 |
+| `ProductionProfileTests`    | the prod profile takes ISSUER and API_RESOURCE from the environment and has no example routes                                                                                                                                                                                                                   |
+| `AuthExamplesTests`         | each example route: 401, 403 and 200 as the token allows; the token never echoed; discovery and keys show only public fields                                                                                                                                                                                    |
+| `IdentityServerClientTests` | against a stand-in server: userinfo carries the bearer token, introspection authenticates as the API, a refusal is 401, unreachable is 502, another issuer is refused                                                                                                                                           |
+| `CallerTests`               | claims read from a token; scope and role questions; the token never in `toString`                                                                                                                                                                                                                               |
+| `JwtDecoderTests`           | against keys served over HTTP: a good token passes; an ID token, no `typ`, another key with the same `kid`, another issuer or API, an expired token, HS256, `alg: none` and garbage are refused                                                                                                                 |
+| `AccessRulesTests`          | anonymous routes, 401 without a token, scopes per route, the admin role for the catalogue, someone else's order is 404                                                                                                                                                                                          |
+| `TokenChecksTests`          | the RFC 9068 validator, and scopes and roles becoming authorities                                                                                                                                                                                                                                               |

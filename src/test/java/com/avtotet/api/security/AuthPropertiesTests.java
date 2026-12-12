@@ -43,7 +43,7 @@ class AuthPropertiesTests {
 		assertThatIllegalArgumentException().isThrownBy(() -> AuthProperties.of("", "api")).withMessageContaining("ISSUER");
 		assertThatIllegalArgumentException().isThrownBy(() -> AuthProperties.of("https://id.example.com", " "))
 			.withMessageContaining("API_RESOURCE");
-		// application-prod.yaml with the variable never set
+		// application-prod.properties with the variable never set
 		assertThatIllegalArgumentException().isThrownBy(() -> AuthProperties.of("${ISSUER}", "api"))
 			.withMessage("store.auth.issuer (ISSUER) is required");
 	}

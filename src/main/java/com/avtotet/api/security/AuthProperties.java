@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * Everything the API needs to know about the identity server, under {@code store.auth} in
- * application.yaml. Checked once, at start-up: a mistake here stops the API with a message
+ * application.properties. Checked once, at start-up: a mistake here stops the API with a message
  * saying what to fix, rather than turning every request into a 401.
  *
  * @param issuer        the identity server, exactly as its tokens' {@code iss} (no trailing slash)
@@ -78,7 +78,7 @@ public record AuthProperties(
 		}
 	}
 
-	/** Unset, or an environment variable that was never set (application-prod.yaml has no defaults). */
+	/** Unset, or an environment variable that was never set (application-prod.properties has no defaults). */
 	public static boolean missing(String value) {
 		return value == null || value.isBlank() || value.startsWith("${");
 	}

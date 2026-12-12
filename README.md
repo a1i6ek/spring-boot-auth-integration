@@ -88,10 +88,10 @@ problem, not the caller's.
 
 ## Configuration
 
-Two short files in `src/main/resources`, every line commented:
+Two short files in `src/main/resources`, grouped and commented (a comment is its own line: `#` after a value would become part of it):
 
-- **`application.yaml`**: every setting, with defaults for development on this machine.
-- **`application-prod.yaml`**: only what production changes. Start it with
+- **`application.properties`**: every setting, with defaults for development on this machine.
+- **`application-prod.properties`**: only what production changes. Start it with
   `SPRING_PROFILES_ACTIVE=prod`.
 
 Set values as environment variables, or in production in `.env.prod` beside the jar (git-ignored;

@@ -7,10 +7,17 @@ import org.springframework.stereotype.Component;
 @Component("access")
 public class Access {
 
+	private final String adminRole;
 	private final String adminAuthority;
 
 	public Access(AuthProperties props) {
+		this.adminRole = props.adminRole();
 		this.adminAuthority = "ROLE_" + props.adminRole();
+	}
+
+	/** The configured admin role's name, for checks that take a name (RoleCheck). */
+	public String adminRole() {
+		return adminRole;
 	}
 
 	public boolean isAdmin(Authentication authentication) {

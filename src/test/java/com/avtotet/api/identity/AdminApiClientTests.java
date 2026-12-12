@@ -67,6 +67,15 @@ class AdminApiClientTests {
 				answer(exchange, adminStatus, "{}");
 				return;
 			}
+			if (exchange.getRequestURI().getPath().endsWith("/u-1/roles")) {
+				answer(exchange, 200, """
+					{"global":{"roles":["staff"],"effective_roles":["staff","employee"]},
+					 "applications":[
+					   {"client_id":"store-web","roles":["store-admin"],"effective_roles":["store-admin","support"]},
+					   {"client_id":"other-app","roles":["owner"],"effective_roles":["owner"]}]}
+					""");
+				return;
+			}
 			answer(exchange, 200, "{\"users\":[{\"id\":\"u-1\",\"email\":\"ada@example.com\"}],\"query\":\""
 				+ exchange.getRequestURI().getRawQuery() + "\",\"token\":\"" + bearer.substring(7) + "\"}");
 		});
@@ -196,6 +205,15 @@ class AdminApiClientTests {
 		assertThatThrownBy(() -> client.users("", 10))
 			.isInstanceOfSatisfying(IdentityServerException.class,
 				e -> assertThat(e.getReason()).contains("not allowed [users.write]", "API access → Admin API"));
+	}
+
+	@Test
+	void readsWhatRolesSomeoneHoldsNowForOneApplication() throws Exception {
+		var now = client(keyFile(key.toJSONObject(), issuer)).currentRoles("u-1", "store-web");
+		assertThat(now.roles()).containsExactlyInAnyOrder("store-admin", "support"); // with included roles
+		assertThat(now.globalRoles()).containsExactlyInAnyOrder("staff", "employee");
+		var elsewhere = client(keyFile(key.toJSONObject(), issuer)).currentRoles("u-1", "no-such-app");
+		assertThat(elsewhere.roles()).isEmpty(); // another application's roles never count
 	}
 
 	@Test

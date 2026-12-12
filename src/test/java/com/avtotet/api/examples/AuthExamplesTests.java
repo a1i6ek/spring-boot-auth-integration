@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,8 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.avtotet.api.identity.AdminApiClient;
+import com.avtotet.api.identity.IdentityServerException;
 import com.avtotet.api.identity.IdentityServerClient;
 
 @SpringBootTest
@@ -31,6 +34,9 @@ class AuthExamplesTests {
 
 	@MockitoBean
 	IdentityServerClient identity;
+
+	@MockitoBean
+	AdminApiClient adminApi;
 
 	/** A token as the identity server issues it, with authorities as TokenAuthorities makes them. */
 	private static JwtRequestPostProcessor token(String scope, String... roles) {
@@ -81,6 +87,56 @@ class AuthExamplesTests {
 	void theAdminRouteNeedsTheRole() throws Exception {
 		mvc.perform(get("/api/examples/admin").with(token("store.write"))).andExpect(status().isForbidden());
 		mvc.perform(get("/api/examples/admin").with(token("store.write", "store-admin"))).andExpect(status().isOk());
+	}
+
+	/** A token with roles in both claims, and authorities as TokenAuthorities makes them. */
+	private static JwtRequestPostProcessor withRoles(List<String> roles, List<String> globalRoles) {
+		var authorities = new java.util.ArrayList<GrantedAuthority>();
+		roles.forEach(r -> authorities.add(new SimpleGrantedAuthority("ROLE_" + r)));
+		globalRoles.forEach(r -> authorities.add(new SimpleGrantedAuthority("GLOBAL_ROLE_" + r)));
+		return jwt()
+			.jwt(t -> t.subject("ada").claim("client_id", "store-web").claim("roles", roles).claim("global_roles", globalRoles))
+			.authorities(authorities);
+	}
+
+	@Test
+	void roleAnnotationsReadTheRightClaim() throws Exception {
+		mvc.perform(get("/api/examples/support").with(withRoles(List.of("support"), List.of()))).andExpect(status().isOk());
+		mvc.perform(get("/api/examples/support").with(withRoles(List.of(), List.of("support")))).andExpect(status().isForbidden());
+		mvc.perform(get("/api/examples/staff").with(withRoles(List.of(), List.of("staff")))).andExpect(status().isOk());
+		// an application role of the same name is not the global one
+		mvc.perform(get("/api/examples/staff").with(withRoles(List.of("staff"), List.of()))).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void adminNowNeedsTheRoleInTheTokenAndStillHeld() throws Exception {
+		var token = withRoles(List.of("store-admin"), List.of());
+		when(adminApi.currentRoles("ada", "store-web")).thenReturn(new AdminApiClient.CurrentRoles(Set.of("store-admin"), Set.of()));
+		mvc.perform(get("/api/examples/admin-now").with(token)).andExpect(status().isOk());
+
+		// taken away in the admin panel a moment ago; the token still says it
+		when(adminApi.currentRoles("ada", "store-web")).thenReturn(new AdminApiClient.CurrentRoles(Set.of(), Set.of()));
+		mvc.perform(get("/api/examples/admin-now").with(token)).andExpect(status().isForbidden());
+
+		// the identity server cannot be asked: never a yes
+		when(adminApi.currentRoles("ada", "store-web")).thenThrow(new IdentityServerException(502, "unreachable"));
+		mvc.perform(get("/api/examples/admin-now").with(token)).andExpect(status().isBadGateway());
+
+		// not in the token: refused without asking
+		org.mockito.Mockito.clearInvocations(adminApi);
+		mvc.perform(get("/api/examples/admin-now").with(withRoles(List.of(), List.of()))).andExpect(status().isForbidden());
+		org.mockito.Mockito.verify(adminApi, org.mockito.Mockito.never()).currentRoles(anyString(), anyString());
+	}
+
+	@Test
+	void rolesShowsTheTokenAndNowSideBySide() throws Exception {
+		when(adminApi.enabled()).thenReturn(true);
+		when(adminApi.currentRoles("ada", "store-web")).thenReturn(new AdminApiClient.CurrentRoles(Set.of("support", "editor"), Set.of("staff")));
+		mvc.perform(get("/api/examples/roles").with(withRoles(List.of("support"), List.of("staff"))))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.inToken.roles[0]").value("support"))
+			.andExpect(jsonPath("$.now.roles").value(org.hamcrest.Matchers.contains("editor", "support")))
+			.andExpect(jsonPath("$.changedSinceToken").value(true));
 	}
 
 	@Test

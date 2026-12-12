@@ -16,7 +16,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
  * @param subject   the person's stable id: key your data on this, never on an email
  * @param clientId  the application the token was issued to
  * @param scopes    the scopes granted, e.g. store.read
- * @param roles     the application roles, when the application asserts them
+ * @param roles     the store application's roles, when it asserts them (with every role they include)
+ * @param globalRoles the global roles, such as staff
  * @param audience  the APIs the token is for; this one among them, or it was refused
  * @param sessionId the identity server's session, when the token names one
  * @param issuedAt  when the token was issued
@@ -28,6 +29,7 @@ public record Caller(
 	String clientId,
 	Set<String> scopes,
 	Set<String> roles,
+	Set<String> globalRoles,
 	List<String> audience,
 	String sessionId,
 	Instant issuedAt,
@@ -40,7 +42,8 @@ public record Caller(
 			jwt.getSubject(),
 			jwt.getClaimAsString("client_id"),
 			scope == null || scope.isBlank() ? Set.of() : Set.copyOf(List.of(scope.trim().split("\\s+"))),
-			Set.copyOf(orEmpty(jwt.getClaimAsStringList("roles"))),
+			names(jwt, "roles"),
+			names(jwt, "global_roles"),
 			orEmpty(jwt.getAudience()),
 			jwt.getClaimAsString("sid"),
 			jwt.getIssuedAt(),
@@ -60,6 +63,10 @@ public record Caller(
 		return roles.contains(role);
 	}
 
+	public boolean hasGlobalRole(String role) {
+		return globalRoles.contains(role);
+	}
+
 	public boolean hasAnyRole(String... wanted) {
 		return List.of(wanted).stream().anyMatch(roles::contains);
 	}
@@ -71,18 +78,26 @@ public record Caller(
 
 	/** What may be shown back to the caller: everything but the token. */
 	public Summary summary() {
-		return new Summary(subject, clientId, new TreeSet<>(scopes), new TreeSet<>(roles), audience, sessionId,
-			issuedAt, expiresAt, secondsLeft());
+		return new Summary(subject, clientId, new TreeSet<>(scopes), new TreeSet<>(roles), new TreeSet<>(globalRoles),
+			audience, sessionId, issuedAt, expiresAt, secondsLeft());
 	}
 
 	public record Summary(String subject, String clientId, Collection<String> scopes, Collection<String> roles,
-		List<String> audience, String sessionId, Instant issuedAt, Instant expiresAt, long secondsLeft) {
+		Collection<String> globalRoles, List<String> audience, String sessionId, Instant issuedAt, Instant expiresAt, long secondsLeft) {
 	}
 
 	@Override
 	public String toString() {
 		// Never the token: a Caller may end up in a log line.
-		return "Caller[subject=" + subject + ", clientId=" + clientId + ", scopes=" + scopes + ", roles=" + roles + "]";
+		return "Caller[subject=" + subject + ", clientId=" + clientId + ", scopes=" + scopes + ", roles=" + roles
+			+ ", globalRoles=" + globalRoles + "]";
+	}
+
+	/** A claim holding a list of names; anything else is none. */
+	private static Set<String> names(Jwt jwt, String claim) {
+		if (!(jwt.getClaims().get(claim) instanceof List<?> values)) return Set.of();
+		return values.stream().filter(String.class::isInstance).map(String.class::cast)
+			.filter(name -> !name.isBlank()).collect(java.util.stream.Collectors.toUnmodifiableSet());
 	}
 
 	private static <T> List<T> orEmpty(List<T> values) {

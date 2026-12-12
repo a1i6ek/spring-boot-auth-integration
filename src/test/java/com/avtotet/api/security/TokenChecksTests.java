@@ -48,10 +48,10 @@ class TokenChecksTests {
 		assertThat(result.hasErrors()).as(name).isEqualTo(!accepted);
 	}
 
-	@ParameterizedTest(name = "roles {0} → {1}")
+	@ParameterizedTest(name = "roles {0}, global {1} → {2}")
 	@MethodSource("roles")
-	void readsScopesAndRoles(List<String> roles, List<String> authorities) {
-		var jwt = good().claim("scope", "store.read").claim("roles", roles).build();
+	void readsScopesAndRoles(Object roles, Object globalRoles, List<String> authorities) {
+		var jwt = good().claim("scope", "store.read").claim("roles", roles).claim("global_roles", globalRoles).build();
 		assertThat(new TokenAuthorities().convert(jwt))
 			.extracting(Object::toString)
 			.containsExactlyInAnyOrderElementsOf(authorities);
@@ -59,7 +59,13 @@ class TokenChecksTests {
 
 	static List<Arguments> roles() {
 		return List.of(
-			Arguments.of(List.of(), List.of("SCOPE_store.read")),
-			Arguments.of(List.of("store-admin"), List.of("SCOPE_store.read", "ROLE_store-admin")));
+			Arguments.of(List.of(), List.of(), List.of("SCOPE_store.read")),
+			Arguments.of(List.of("store-admin"), List.of(), List.of("SCOPE_store.read", "ROLE_store-admin")),
+			Arguments.of(List.of("editor"), List.of("staff"),
+				List.of("SCOPE_store.read", "ROLE_editor", "GLOBAL_ROLE_staff")),
+			// the same name in both stays two different things
+			Arguments.of(List.of("admin"), List.of("admin"), List.of("SCOPE_store.read", "ROLE_admin", "GLOBAL_ROLE_admin")),
+			// a claim that is not a list of names grants nothing
+			Arguments.of("store-admin", List.of(7, ""), List.of("SCOPE_store.read")));
 	}
 }

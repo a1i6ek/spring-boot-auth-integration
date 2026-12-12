@@ -18,10 +18,19 @@ public class TokenAuthorities implements Converter<Jwt, Collection<GrantedAuthor
 	@Override
 	public Collection<GrantedAuthority> convert(Jwt jwt) {
 		Collection<GrantedAuthority> authorities = new ArrayList<>(scopes.convert(jwt));
-		List<String> roles = jwt.getClaimAsStringList("roles");
-		if (roles != null) {
-			roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
-		}
+		// The application's roles and the global ones stay apart: an application's "admin" is not
+		// a global "admin".
+		add(authorities, jwt, "roles", "ROLE_");
+		add(authorities, jwt, "global_roles", "GLOBAL_ROLE_");
 		return authorities;
+	}
+
+	private static void add(Collection<GrantedAuthority> authorities, Jwt jwt, String claim, String prefix) {
+		if (!(jwt.getClaims().get(claim) instanceof List<?> names)) return; // absent, or not a list: none
+		for (Object name : names) {
+			if (name instanceof String role && !role.isBlank()) {
+				authorities.add(new SimpleGrantedAuthority(prefix + role));
+			}
+		}
 	}
 }

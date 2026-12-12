@@ -59,6 +59,36 @@ identity.userinfo(caller.token());                  // the person's profile, fro
 The store web app's **Playground** page calls each of them. With curl:
 `curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me`.
 
+## Roles
+
+The identity server puts two kinds of role in the token, when the store's web application has
+**assert roles** on and signs in with the `roles` scope:
+
+| Claim          | What                                                   | In Spring       | Check with                       |
+| -------------- | ------------------------------------------------------ | --------------- | -------------------------------- |
+| `roles`        | the store application's roles (and those they include) | `ROLE_x`        | `@Authorize.Role("support")`     |
+| `global_roles` | global roles, the same everywhere                      | `GLOBAL_ROLE_x` | `@Authorize.GlobalRole("staff")` |
+
+The two never mix: an application role `admin` is not the global `admin`. In code, `caller.hasRole`
+and `caller.hasGlobalRole`; `@Authorize.CatalogAdmin` uses the configured `ADMIN_ROLE`.
+
+A token's roles are a snapshot from when it was issued: a role taken away in the admin panel
+shows only at the next refresh. For what must stop at once, also ask the identity server, through
+the Admin API (needs `ADMIN_CLI_KEY_FILE` and `users.read`):
+
+```java
+@PreAuthorize("@roleCheck.holdsNow(authentication, 'support')")        // in the token and held now
+@PreAuthorize("@roleCheck.holdsGlobalNow(authentication, 'staff')")
+adminApi.currentRoles(caller.subject(), caller.clientId())             // what they hold now
+```
+
+This check fails closed: if the identity server cannot be asked the answer is 502, never yes.
+It costs one call each time, so keep it for the routes that need it.
+
+Examples: `/api/examples/support` and `/staff` (from the token), `/admin-now` (token and now),
+and `/roles`, which shows the token's roles and the current ones side by side with
+`changedSinceToken`.
+
 ## The Admin API, as admin-cli
 
 The API can call the identity server's Admin API as its own service, `admin-cli`: a machine

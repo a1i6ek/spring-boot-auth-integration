@@ -48,6 +48,48 @@ public class AuthExamplesController {
 		return adminApi.user(caller.subject());
 	}
 
+	/**
+	 * The caller's roles twice: as their token says (when it was issued) and as the identity
+	 * server says now. They differ when a role was given or taken away since.
+	 */
+	@GetMapping("/roles")
+	public Map<String, Object> roles(Caller caller) {
+		var answer = new LinkedHashMap<String, Object>();
+		answer.put("inToken", Map.of("roles", new java.util.TreeSet<>(caller.roles()),
+			"globalRoles", new java.util.TreeSet<>(caller.globalRoles()), "issuedAt", String.valueOf(caller.issuedAt())));
+		if (adminApi.enabled()) {
+			AdminApiClient.CurrentRoles now = adminApi.currentRoles(caller.subject(), caller.clientId());
+			answer.put("now", Map.of("roles", new java.util.TreeSet<>(now.roles()),
+				"globalRoles", new java.util.TreeSet<>(now.globalRoles())));
+			answer.put("changedSinceToken", !now.roles().equals(caller.roles()) || !now.globalRoles().equals(caller.globalRoles()));
+		}
+		else {
+			answer.put("now", "the Admin API is off: set ADMIN_CLI_KEY_FILE to compare");
+		}
+		return answer;
+	}
+
+	/** One of the store application's roles, from the token: @Authorize.Role("support"). */
+	@GetMapping("/support")
+	@Authorize.Role("support")
+	public Map<String, Object> support(Caller caller) {
+		return Map.of("allowed", true, "because", "the token has the store's support role");
+	}
+
+	/** A global role, from the token: @Authorize.GlobalRole("staff"). */
+	@GetMapping("/staff")
+	@Authorize.GlobalRole("staff")
+	public Map<String, Object> staff(Caller caller) {
+		return Map.of("allowed", true, "because", "the token has the global staff role");
+	}
+
+	/** The admin role, in the token and still held now: for what must stop the moment it is taken away. */
+	@GetMapping("/admin-now")
+	@PreAuthorize("@roleCheck.holdsNow(authentication, @access.adminRole())")
+	public Map<String, Object> adminNow(Caller caller) {
+		return Map.of("allowed", true, "because", "the admin role is in the token and the identity server says it is still held");
+	}
+
 	/** People found through the Admin API: only for the store's admin role. */
 	@GetMapping("/admin-api/users")
 	@PreAuthorize("@access.isAdmin(authentication)")

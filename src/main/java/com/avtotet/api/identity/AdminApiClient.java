@@ -141,6 +141,36 @@ public class AdminApiClient {
 		return get(uri -> uri.path("/users/{id}/roles").build(id));
 	}
 
+	/** The roles a person holds now, as a new token for that application would carry them. */
+	public record CurrentRoles(java.util.Set<String> roles, java.util.Set<String> globalRoles) {
+	}
+
+	/**
+	 * The person's roles now: the application's (by client id) and the global ones, each with
+	 * every role they include. Unlike a token's, a role taken away a moment ago is already gone.
+	 */
+	public CurrentRoles currentRoles(String userId, String clientId) {
+		Map<String, Object> answer = rolesOf(userId);
+		java.util.Set<String> global = effective(answer.get("global"));
+		java.util.Set<String> application = java.util.Set.of();
+		if (answer.get("applications") instanceof List<?> applications) {
+			for (Object entry : applications) {
+				if (entry instanceof Map<?, ?> app && clientId != null && clientId.equals(app.get("client_id"))) {
+					application = effective(app);
+				}
+			}
+		}
+		return new CurrentRoles(application, global);
+	}
+
+	private static java.util.Set<String> effective(Object scope) {
+		if (!(scope instanceof Map<?, ?> map) || !(map.get("effective_roles") instanceof List<?> names)) {
+			return java.util.Set.of();
+		}
+		return names.stream().filter(String.class::isInstance).map(String.class::cast)
+			.collect(java.util.stream.Collectors.toUnmodifiableSet());
+	}
+
 	private Map<String, Object> get(Function<UriBuilder, java.net.URI> uri) {
 		if (!enabled()) {
 			throw new IdentityServerException(501,

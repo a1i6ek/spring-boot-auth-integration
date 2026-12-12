@@ -1,20 +1,31 @@
 package com.avtotet.api.security;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.util.Set;
+
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.DefaultResourceRetriever;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.client.RestTemplate;
 
 /**
  * Checks every access token locally, as docs/clients.md "Checking a token at an API" lists:
@@ -24,10 +35,14 @@ import org.springframework.web.client.RestTemplate;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+	/** What a token may be signed with; never none or a shared secret. */
+	static final Set<SignatureAlgorithm> SIGNING_ALGORITHMS =
+		Set.of(SignatureAlgorithm.RS256, SignatureAlgorithm.PS256, SignatureAlgorithm.ES256);
+
 	@Bean
 	SecurityFilterChain api(HttpSecurity http) throws Exception {
 		http
-			.csrf(csrf -> csrf.disable()) // bearer tokens only, no cookies
+			.csrf(AbstractHttpConfigurer::disable) // bearer tokens only, no cookies
 			.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.GET, "/api/products", "/api/products/*", "/api/categories").permitAll()
@@ -38,16 +53,23 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	JwtDecoder jwtDecoder(AuthProperties props) {
-		// HttpURLConnection speaks HTTP/1.1 only: the JDK HttpClient asks plain http to upgrade
-		// to HTTP/2, which the development sign-in server never answers (docs/clients.md).
-		RestTemplate http = new RestTemplate(new SimpleClientHttpRequestFactory());
-
-		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(props.jwksUri())
-			.restOperations(http)
-			.validateType(false) // the at+jwt check is the validator's, below
+	JwtDecoder jwtDecoder(AuthProperties props) throws MalformedURLException {
+		// Nimbus fetches the keys itself, over HttpURLConnection (HTTP/1.1: the JDK HttpClient
+		// asks plain http to upgrade to HTTP/2, which some development servers never answer),
+		// with timeouts and a size limit. Cached, refreshed ahead of expiry, refetched at most
+		// every 30 s for a key it has not seen (rotation), and retried once.
+		JWKSource<SecurityContext> keys = JWKSourceBuilder
+			.<SecurityContext>create(URI.create(props.jwksUri()).toURL(),
+				new DefaultResourceRetriever(2_000, 2_000, 64 * 1024))
+			.retrying(true)
 			.build();
 
+		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(keys)
+			.jwsAlgorithms(algorithms -> algorithms.addAll(SIGNING_ALGORITHMS))
+			// RFC 9068 §4: an access token is typed at+jwt, so an ID token is never taken for one.
+			.jwtProcessorCustomizer(processor -> processor
+				.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("at+jwt"))))
+			.build();
 		decoder.setJwtValidator(tokenValidator(props));
 		return decoder;
 	}

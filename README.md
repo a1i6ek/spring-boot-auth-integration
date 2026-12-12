@@ -10,7 +10,7 @@ Its client is [sveltekit-auth-integration](https://github.com/a1i6ek/sveltekit-a
 
 ```text
 src/main/java/com/avtotet/api/security/
-  SecurityConfig.java      the filter chain (stateless, bearer only) and the JWT decoder
+  SecurityConfig.java      the filter chain (stateless, bearer only) and the JWT decoder (Nimbus keys)
   TokenAuthorities.java    scope claim → SCOPE_x, roles claim → ROLE_x
   Authorize.java           @Authorize.Read, @Authorize.Write, @Authorize.CatalogAdmin
   Access.java              the admin role, configurable (store.auth.admin-role)
@@ -68,5 +68,17 @@ with "assert roles" on.
 
 Java 25. Data lives in memory: restarting clears orders, likes and profiles.
 
-The JWKS is fetched over HTTP/1.1 (`SimpleClientHttpRequestFactory`): the JDK client asks plain
-http to upgrade to HTTP/2, which some development servers never answer.
+The keys are fetched by Nimbus (the JOSE library under Spring Security) rather than a
+`RestTemplate`, deprecated since Spring Framework 7.1: over HTTP/1.1, with 2 s timeouts and a
+64 KB limit; cached, refreshed ahead of expiry, refetched at most every 30 s for a key it has
+not seen (rotation), and retried once. Tokens must be signed RS256, PS256 or ES256.
+
+## Tests
+
+`./mvnw test`:
+
+| Class                | Proves                                                                       |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `JwtDecoderTests`    | against keys served over HTTP: a good token passes; an ID token, no `typ`, another key with the same `kid`, another issuer or API, an expired token, HS256, `alg: none` and garbage are refused |
+| `AccessRulesTests`   | anonymous routes, 401 without a token, scopes per route, the admin role for the catalogue, someone else's order is 404 |
+| `TokenChecksTests`   | the RFC 9068 validator, and scopes and roles becoming authorities            |

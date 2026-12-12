@@ -1,0 +1,30 @@
+# Production: start with SPRING_PROFILES_ACTIVE=prod. Only what differs from application.yaml.
+#
+# Values come from the environment, or from .env.prod (KEY=value lines) in the working
+# directory; the environment wins. ISSUER and API_RESOURCE have no default here: the API will
+# not start trusting localhost by mistake.
+
+spring:
+  config:
+    import: optional:file:.env.prod[.properties]
+  lifecycle:
+    timeout-per-shutdown-phase: 20s                   # finish requests in flight, then stop
+
+store:
+  auth:
+    issuer: ${ISSUER}                                 # required, https
+    audience: ${API_RESOURCE}                         # required
+  examples:
+    enabled: false
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework                 # behind a TLS proxy: https links, HSTS, client address
+
+logging:
+  structured:
+    format:
+      console: ecs                                    # one JSON line per event, for a log collector
+  level:
+    org.springframework.security: WARN

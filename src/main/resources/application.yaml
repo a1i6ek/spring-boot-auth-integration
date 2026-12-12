@@ -1,0 +1,57 @@
+# Settings for the store API, with defaults for development on this machine.
+#
+# Each setting reads an environment variable first: the name in capitals beside it (ISSUER=…).
+# Production changes only what application-prod.yaml lists. Settings under store.auth are
+# checked at start-up (AuthProperties): a wrong one stops the API, saying what to fix.
+
+store:
+  auth:
+    issuer: ${ISSUER:http://localhost:5173}           # the identity server, exactly as its tokens' iss
+    audience: ${API_RESOURCE:http://localhost:8081}   # this API as registered under APIs; tokens' aud
+    jwks-uri: ${JWKS_URI:}                            # empty: ${issuer}/.well-known/jwks.json
+    admin-role: ${ADMIN_ROLE:store-admin}             # the role that may manage the catalogue
+    introspection:                                    # optional, both or neither: see AuthProperties
+      client-id: ${INTROSPECTION_CLIENT_ID:}
+      client-secret: ${INTROSPECTION_CLIENT_SECRET:}
+  examples:
+    enabled: ${EXAMPLES_ENABLED:true}                 # /api/examples/*, to play with; off in production
+
+server:
+  port: ${PORT:8081}
+  error:                                              # error bodies say what went wrong, never how
+    include-stacktrace: never
+    include-exception: false
+    include-message: never
+    include-binding-errors: never
+    whitelabel:
+      enabled: false
+
+spring:
+  application:
+    name: store-api
+  mvc:
+    problemdetails:
+      enabled: true                                   # errors as RFC 9457 problem details
+  servlet:
+    multipart:
+      enabled: false                                  # JSON only; no file uploads
+
+management:                                           # only /actuator/health, without details
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false                                # no /actuator index page
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      probes:
+        enabled: true                                 # /actuator/health/liveness and /readiness
+
+logging:
+  level:
+    org.springframework.security: INFO

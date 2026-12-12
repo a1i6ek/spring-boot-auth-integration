@@ -10,11 +10,12 @@ Its client is [sveltekit-auth-integration](https://github.com/a1i6ek/sveltekit-a
 
 ```text
 src/main/java/com/avtotet/api/security/
-  SecurityConfig.java      the filter chain (stateless, bearer only) and the JWT decoder (Nimbus keys)
+  SecurityConfig.java      who may call what: public routes, everything else needs a token; headers
+  AccessTokens.java        how a token is checked: typ at+jwt, signature, iss, aud, exp
+  AuthProperties.java      every store.auth setting, checked at start-up
   TokenAuthorities.java    scope claim → SCOPE_x, roles claim → ROLE_x
   Authorize.java           @Authorize.Read, @Authorize.Write, @Authorize.CatalogAdmin
   Access.java              the admin role, configurable (store.auth.admin-role)
-  AuthProperties.java      issuer, JWKS URI, audience, admin role
   TokenController.java     GET /api/me/token: the caller's token as this API sees it
   Caller.java              who is calling: sub, client, scopes, roles, sid, expiry (never logs the token)
   AuthUtils.java           the caller from anywhere: caller(), hasScope, requireScopes, requireAnyRole…
@@ -56,13 +57,52 @@ identity.userinfo(caller.token());                  // the person's profile, fro
 The store web app's **Playground** page calls each of them. With curl:
 `curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me`.
 
-## Production
+## Configuration
 
-`SPRING_PROFILES_ACTIVE=prod java -jar target/api-0.0.1-SNAPSHOT.jar` reads
-`application-prod.properties`, which takes its values from the environment or from `.env.prod`
-in the working directory (git-ignored; the environment wins). `ISSUER` and `API_RESOURCE` have
-no default there: the API will not quietly trust localhost. The profile also turns on graceful
-shutdown, forwarded headers from a proxy, JSON logs (ECS) and errors without stack traces.
+Two short files in `src/main/resources`, every line commented:
+
+- **`application.yaml`**: every setting, with defaults for development on this machine.
+- **`application-prod.yaml`**: only what production changes. Start it with
+  `SPRING_PROFILES_ACTIVE=prod`.
+
+Set values as environment variables, or in production in `.env.prod` beside the jar (git-ignored;
+the environment wins):
+
+| Variable                                                 | Development default            | In production                             |
+| -------------------------------------------------------- | ------------------------------ | ----------------------------------------- |
+| `ISSUER`                                                 | `http://localhost:5173`        | **required**, https                       |
+| `API_RESOURCE`                                           | `http://localhost:8081`        | **required**: this API's identifier (aud) |
+| `JWKS_URI`                                               | `ISSUER/.well-known/jwks.json` | the same, unless your keys live elsewhere |
+| `ADMIN_ROLE`                                             | `store-admin`                  | the same                                  |
+| `INTROSPECTION_CLIENT_ID`, `INTROSPECTION_CLIENT_SECRET` | unset (off)                    | optional, both or neither                 |
+| `EXAMPLES_ENABLED`                                       | `true`                         | always off                                |
+| `PORT`                                                   | `8081`                         | `8080`                                    |
+
+The `store.auth` settings are checked when the API starts. A mistake stops it with the reason,
+for example `store.auth.issuer (ISSUER) must use https (plain http only on localhost)`, instead
+of every request failing later. A running API logs one line saying what it trusts:
+
+```text
+Accepting access tokens from https://id.example.com for https://api.example.com (keys: …); admin role store-admin; introspection off; example routes off
+```
+
+## Security
+
+- **Tokens** are checked locally before any controller runs (see What it checks).
+- **Deny by default**: only the catalogue, three example routes and health are open; everything
+  else needs a token, and each route its scope or role.
+- **Stateless**: bearer tokens only, so no cookies, sessions or CSRF. No CORS: browsers never call
+  the API directly.
+- **Headers** on every answer: `Content-Security-Policy: default-src 'none'`, `X-Frame-Options:
+DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and HSTS over
+  https.
+- **Errors** say what went wrong (RFC 9457 problem details), never how: no stack traces or
+  exception names.
+- **Actuator** exposes `/actuator/health` (and `/liveness`, `/readiness`) with no details;
+  `env`, `beans`, `heapdump` and the rest are switched off.
+- **Production** refuses http issuers, has no localhost defaults, turns the example routes off,
+  trusts `X-Forwarded-*` from its proxy, shuts down gracefully and logs JSON (ECS) lines.
+- **Secrets** (`INTROSPECTION_CLIENT_SECRET`) are never printed: `toString` masks them.
 
 Controllers say what they need with one annotation each:
 
@@ -104,14 +144,6 @@ with "assert roles" on.
 ./mvnw test
 ```
 
-| Setting        | Default                                       |
-| -------------- | --------------------------------------------- |
-| `ISSUER`       | `http://localhost:5173`                       |
-| `JWKS_URI`     | `http://localhost:5173/.well-known/jwks.json` |
-| `API_RESOURCE` | `http://localhost:8081` (the expected `aud`)  |
-| `ADMIN_ROLE`   | `store-admin`                                 |
-| `PORT`         | `8081`                                        |
-
 Java 25. Data lives in memory: restarting clears orders, likes and profiles.
 
 The keys are fetched by Nimbus (the JOSE library under Spring Security) rather than a
@@ -125,6 +157,9 @@ not seen (rotation), and retried once. Tokens must be signed RS256, PS256 or ES2
 
 | Class                       | Proves                                                                                                                                                                                          |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AuthPropertiesTests`       | settings: https unless localhost, no trailing slash, issuer and audience required, introspection both or neither, the secret never printed                                                      |
+| `HardeningTests`            | the security headers, HSTS over https, no CORS, health says only UP, the rest of actuator unreachable, errors without internals                                                                 |
+| `ProductionProfileTests`    | the prod profile takes ISSUER and API_RESOURCE from the environment and has no example routes                                                                                                   |
 | `AuthExamplesTests`         | each example route: 401, 403 and 200 as the token allows; the token never echoed; discovery and keys show only public fields                                                                    |
 | `IdentityServerClientTests` | against a stand-in server: userinfo carries the bearer token, introspection authenticates as the API, a refusal is 401, unreachable is 502, another issuer is refused                           |
 | `CallerTests`               | claims read from a token; scope and role questions; the token never in `toString`                                                                                                               |

@@ -35,7 +35,7 @@ import org.springframework.security.oauth2.jwt.JwtException;
 /** The decoder the API runs, against keys served over HTTP as an identity server serves them. */
 class JwtDecoderTests {
 
-	private static final String ISSUER = "http://id.test";
+	private static final String ISSUER = "https://id.test";
 	private static final String AUDIENCE = "http://store.test";
 
 	private static HttpServer server;
@@ -59,7 +59,7 @@ class JwtDecoderTests {
 		server.start();
 
 		String jwksUri = "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks";
-		decoder = new SecurityConfig().jwtDecoder(new AuthProperties(ISSUER, jwksUri, AUDIENCE, "store-admin"));
+		decoder = AccessTokens.decoder(new AuthProperties(ISSUER, AUDIENCE, jwksUri, "store-admin", null));
 	}
 
 	@AfterAll

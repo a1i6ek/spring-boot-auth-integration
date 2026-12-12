@@ -27,12 +27,10 @@ public class IdentityServerClient {
 
 	private final RestClient http;
 	private final AuthProperties auth;
-	private final IntrospectionProperties introspection;
 	private volatile Map<String, Object> discovery;
 
-	public IdentityServerClient(AuthProperties auth, IntrospectionProperties introspection) {
+	public IdentityServerClient(AuthProperties auth) {
 		this.auth = auth;
-		this.introspection = introspection;
 		// HTTP/1.1 (HttpURLConnection): the JDK client asks plain http to upgrade to HTTP/2, which
 		// some development servers never answer. Short timeouts: a slow identity server should
 		// fail this request, not hold its thread.
@@ -69,16 +67,16 @@ public class IdentityServerClient {
 	}
 
 	private Map<String, Object> introspectAt(String url, String token) {
-		if (!introspection.configured()) {
+		if (!auth.introspection().enabled()) {
 			throw new IdentityServerException(501,
-				"introspection is not set up: set store.auth.introspection.client-id and client-secret");
+				"introspection is not set up: set INTROSPECTION_CLIENT_ID and INTROSPECTION_CLIENT_SECRET");
 		}
 		var form = new LinkedMultiValueMap<String, String>();
 		form.add("token", token);
 		form.add("token_type_hint", "access_token");
 		return http.post()
 			.uri(url)
-			.headers(headers -> headers.setBasicAuth(introspection.clientId(), introspection.clientSecret()))
+			.headers(headers -> headers.setBasicAuth(auth.introspection().clientId(), auth.introspection().clientSecret()))
 			.contentType(MediaType.APPLICATION_FORM_URLENCODED)
 			.body(form)
 			.retrieve()

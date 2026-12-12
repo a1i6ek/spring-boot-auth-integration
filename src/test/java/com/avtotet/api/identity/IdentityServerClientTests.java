@@ -59,8 +59,8 @@ class IdentityServerClientTests {
 	}
 
 	private IdentityServerClient client(String clientId, String secret) {
-		return new IdentityServerClient(new AuthProperties(issuer, issuer + "/jwks", "http://store.test", "store-admin"),
-			new IntrospectionProperties(clientId, secret));
+		return new IdentityServerClient(new AuthProperties(issuer, "http://store.test", null, "store-admin",
+			new AuthProperties.Introspection(clientId, secret)));
 	}
 
 	@Test

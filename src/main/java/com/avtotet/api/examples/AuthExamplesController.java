@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,10 +21,13 @@ import com.avtotet.api.security.Caller;
  * Routes to play with the identity server: each shows one way to read or check a caller. Open
  * them with the store's Playground page, or with curl and a token:
  *
+ * <p>On only where {@code store.examples.enabled} is true: in development, never in production.
+ *
  * <pre>curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me</pre>
  */
 @RestController
 @RequestMapping("/api/examples")
+@ConditionalOnBooleanProperty("store.examples.enabled")
 public class AuthExamplesController {
 
 	private final IdentityServerClient identity;

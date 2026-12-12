@@ -15,14 +15,14 @@ import org.springframework.security.oauth2.jwt.Jwt;
 class TokenChecksTests {
 
 	private static final AuthProperties PROPS =
-		new AuthProperties("http://id.test", "http://id.test/jwks", "http://store.test", "store-admin");
+		AuthProperties.of("https://id.test", "http://store.test");
 
 	private static Jwt.Builder good() {
 		Instant now = Instant.now();
 		return Jwt.withTokenValue("token")
 			.header("alg", "RS256")
 			.header("typ", "at+jwt")
-			.issuer("http://id.test")
+			.issuer("https://id.test")
 			.audience(List.of("http://store.test"))
 			.subject("ada")
 			.claim("client_id", "store-web")
@@ -44,7 +44,7 @@ class TokenChecksTests {
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("tokens")
 	void accepts(String name, UnaryOperator<Jwt.Builder> change, boolean accepted) {
-		var result = SecurityConfig.tokenValidator(PROPS).validate(change.apply(good()).build());
+		var result = AccessTokens.validator(PROPS).validate(change.apply(good()).build());
 		assertThat(result.hasErrors()).as(name).isEqualTo(!accepted);
 	}
 

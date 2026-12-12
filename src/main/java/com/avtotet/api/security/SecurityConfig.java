@@ -46,6 +46,7 @@ public class SecurityConfig {
 			.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.GET, "/api/products", "/api/products/*", "/api/categories").permitAll()
+				.requestMatchers(HttpMethod.GET, "/api/examples/public", "/api/examples/discovery", "/api/examples/keys").permitAll()
 				.requestMatchers("/actuator/health", "/error").permitAll()
 				.anyRequest().authenticated())
 			.oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter())));

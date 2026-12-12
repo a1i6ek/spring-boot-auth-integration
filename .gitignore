@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Env: settings with secrets ###
+.env
+.env.*
+!.env.example

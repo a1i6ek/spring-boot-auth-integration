@@ -35,6 +35,8 @@ public class OrderController {
 		}
 	}
 
+	private static final int MAX_LINES = 50;
+
 	private final Map<String, Order> orders = new ConcurrentHashMap<>();
 	private final ProductService products;
 	private final ProfileController profiles;
@@ -68,15 +70,24 @@ public class OrderController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@Authorize.Write
 	public Order place(@AuthenticationPrincipal Jwt jwt, @RequestBody PlaceOrder request) {
-		if (request.items() == null || request.items().isEmpty()) {
+		if (request == null || request.items() == null || request.items().isEmpty()) {
 			throw ApiException.badRequest("an order needs at least one item");
+		}
+		if (request.items().size() > MAX_LINES) {
+			throw ApiException.badRequest("an order holds at most " + MAX_LINES + " items");
 		}
 		Map<String, Integer> quantities = new LinkedHashMap<>();
 		for (var item : request.items()) {
+			if (item == null || item.productId() == null || item.productId().isBlank()) {
+				throw ApiException.badRequest("each item names a productId");
+			}
 			if (item.quantity() < 1 || item.quantity() > 99) {
 				throw ApiException.badRequest("quantity must be between 1 and 99");
 			}
 			quantities.merge(item.productId(), item.quantity(), Integer::sum);
+		}
+		if (quantities.values().stream().anyMatch(quantity -> quantity > 99)) {
+			throw ApiException.badRequest("quantity must be between 1 and 99");
 		}
 
 		var shipTo = profiles.shippingAddressOf(jwt);
@@ -105,11 +116,14 @@ public class OrderController {
 		if (order.status() != Order.Status.PLACED) {
 			throw ApiException.conflict("the order is already " + order.status().name().toLowerCase());
 		}
+		Order cancelled = order.withStatus(Order.Status.CANCELLED);
+		// Only the order as read: of two cancels at once, one wins, so the stock goes back once.
+		if (!orders.replace(id, order, cancelled)) {
+			throw ApiException.conflict("the order changed; try again");
+		}
 		Map<String, Integer> quantities = new LinkedHashMap<>();
 		order.items().forEach(line -> quantities.put(line.productId(), line.quantity()));
 		products.release(quantities);
-		Order cancelled = order.withStatus(Order.Status.CANCELLED);
-		orders.put(id, cancelled);
 		return cancelled;
 	}
 }

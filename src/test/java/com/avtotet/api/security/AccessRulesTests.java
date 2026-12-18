@@ -66,6 +66,29 @@ class AccessRulesTests {
 	}
 
 	@Test
+	void aServiceTokenNeverActsAsACustomer() throws Exception {
+		// client_credentials: the identity server names the token after the client.
+		var service = jwt().jwt(token -> token.subject("billing").claim("client_id", "billing"))
+			.authorities(List.of(new SimpleGrantedAuthority("SCOPE_store.read"), new SimpleGrantedAuthority("SCOPE_store.write")));
+		mvc.perform(get("/api/orders").with(service)).andExpect(status().isForbidden());
+		mvc.perform(put("/api/likes/p-01").with(service)).andExpect(status().isForbidden());
+		mvc.perform(get("/api/profile").with(service)).andExpect(status().isForbidden());
+	}
+
+	@Test
+	void anOrderIsBounded() throws Exception {
+		var writer = user("bounded", "SCOPE_store.read", "SCOPE_store.write");
+		var place = post("/api/orders").contentType(MediaType.APPLICATION_JSON);
+		mvc.perform(place.content("{\"items\":[{\"quantity\":1}]}").with(writer))
+			.andExpect(status().isBadRequest());
+		String many = "{\"items\":[" + String.join(",", java.util.Collections.nCopies(51,
+			"{\"productId\":\"p-01\",\"quantity\":1}")) + "]}";
+		mvc.perform(place.content(many).with(writer)).andExpect(status().isBadRequest());
+		String split = "{\"items\":[{\"productId\":\"p-01\",\"quantity\":60},{\"productId\":\"p-01\",\"quantity\":60}]}";
+		mvc.perform(place.content(split).with(writer)).andExpect(status().isBadRequest());
+	}
+
+	@Test
 	void theCatalogueChangesOnlyForTheAdminRoleWithTheWriteScope() throws Exception {
 		var create = post("/api/products").contentType(MediaType.APPLICATION_JSON).content(PRODUCT);
 

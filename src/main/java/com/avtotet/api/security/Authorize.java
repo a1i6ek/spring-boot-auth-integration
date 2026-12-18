@@ -26,17 +26,17 @@ public final class Authorize {
 	private Authorize() {
 	}
 
-	/** Reading the caller's own data: the {@code store.read} scope. */
+	/** Reading the caller's own data: the {@code store.read} scope, in a person's token. */
 	@Target({ ElementType.METHOD, ElementType.TYPE })
 	@Retention(RetentionPolicy.RUNTIME)
-	@PreAuthorize("hasAuthority('SCOPE_store.read')")
+	@PreAuthorize("hasAuthority('SCOPE_store.read') and @access.isPerson(authentication)")
 	public @interface Read {
 	}
 
-	/** Changing the caller's own data: the {@code store.write} scope. */
+	/** Changing the caller's own data: the {@code store.write} scope, in a person's token. */
 	@Target({ ElementType.METHOD, ElementType.TYPE })
 	@Retention(RetentionPolicy.RUNTIME)
-	@PreAuthorize("hasAuthority('SCOPE_store.write')")
+	@PreAuthorize("hasAuthority('SCOPE_store.write') and @access.isPerson(authentication)")
 	public @interface Write {
 	}
 

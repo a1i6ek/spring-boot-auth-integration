@@ -188,12 +188,13 @@ Then per route:
 | Route                                                        | Needs                                    |
 | ------------------------------------------------------------ | ---------------------------------------- |
 | `GET /api/products`, `/api/products/{id}`, `/api/categories` | nothing                                  |
-| reading likes, orders, profile                               | `store.read`                             |
-| liking, ordering, cancelling, saving the profile             | `store.write`                            |
+| reading likes, orders, profile                               | `store.read`, in a person's token        |
+| liking, ordering, cancelling, saving the profile             | `store.write`, in a person's token       |
 | creating, changing, deleting products                        | `store.write` and the `store-admin` role |
 
 Users are keyed on `sub`. Someone else's order answers 404, never 403, so its existence is not
-given away.
+given away. A service's `client_credentials` token is named after the client (`sub` is its
+`client_id`), so it never reaches a person's data, whatever its scopes (`Access.isPerson`).
 
 ## Run
 

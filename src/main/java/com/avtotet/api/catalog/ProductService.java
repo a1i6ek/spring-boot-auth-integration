@@ -106,9 +106,16 @@ public class ProductService {
 		if (price == null || price.signum() < 0) {
 			throw ApiException.badRequest("price must be zero or more");
 		}
+		if (name.length() > 120 || length(in.description()) > 2000 || length(in.category()) > 60
+			|| length(in.emoji()) > 16) {
+			throw ApiException.badRequest("name, description, category or emoji is too long");
+		}
+		if (price.compareTo(new BigDecimal("1000000")) > 0 || price.scale() > 2) {
+			throw ApiException.badRequest("price must be at most 1000000, in cents at most");
+		}
 		int stock = in.stock() != null ? in.stock() : current == null ? 0 : current.stock();
-		if (stock < 0) {
-			throw ApiException.badRequest("stock must be zero or more");
+		if (stock < 0 || stock > 1_000_000) {
+			throw ApiException.badRequest("stock must be between 0 and 1000000");
 		}
 		return new Product(id, name.trim(),
 			pick(in.description(), current == null ? "" : current.description()),
@@ -116,6 +123,10 @@ public class ProductService {
 			price,
 			pick(in.emoji(), current == null ? "📦" : current.emoji()),
 			stock);
+	}
+
+	private static int length(String s) {
+		return s == null ? 0 : s.length();
 	}
 
 	private static String pick(String value, String fallback) {

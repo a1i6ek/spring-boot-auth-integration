@@ -18,7 +18,7 @@ import com.avtotet.api.security.AuthProperties;
  */
 @ConfigurationProperties("store.admin-api")
 public record AdminApiProperties(
-	@DefaultValue("http://localhost:5174") String url,
+	@DefaultValue("http://localhost:5175") String url,
 	String keyFile,
 	@DefaultValue("users.read") List<String> scopes) {
 

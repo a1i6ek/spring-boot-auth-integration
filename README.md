@@ -109,7 +109,7 @@ the next one before it runs out.
    ADMIN_CLI_KEY_FILE=secrets/admin-cli-key.json ./mvnw spring-boot:run
    ```
 
-The start-up line then says `Admin API as admin-cli at http://localhost:5174 [users.read]`. The
+The start-up line then says `Admin API as admin-cli at http://localhost:5175 [users.read]`. The
 file is checked at start: a public key, a key made at another issuer or a missing file stops the
 API with the reason.
 

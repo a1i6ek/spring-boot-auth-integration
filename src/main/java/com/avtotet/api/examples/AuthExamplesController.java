@@ -25,7 +25,7 @@ import com.avtotet.api.security.Caller;
  *
  * <p>On only where {@code store.examples.enabled} is true: in development, never in production.
  *
- * <pre>curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me</pre>
+ * <pre>curl -H "Authorization: Bearer $TOKEN" http://localhost:8088/api/examples/me</pre>
  */
 @RestController
 @RequestMapping("/api/examples")

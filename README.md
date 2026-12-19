@@ -60,7 +60,7 @@ identity.userinfo(caller.token());                  // the person's profile, fro
 | `GET /api/examples/discovery`, `/keys` | nothing        | what the identity server publishes                        |
 
 The store web app's **Playground** page calls each of them. With curl:
-`curl -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/examples/me`.
+`curl -H "Authorization: Bearer $TOKEN" http://localhost:8088/api/examples/me`.
 
 ## Roles
 
@@ -109,7 +109,7 @@ the next one before it runs out.
    ADMIN_CLI_KEY_FILE=secrets/admin-cli-key.json ./mvnw spring-boot:run
    ```
 
-The start-up line then says `Admin API as admin-cli at http://localhost:5174 [users.read]`. The
+The start-up line then says `Admin API as admin-cli at http://localhost:5175 [users.read]`. The
 file is checked at start: a public key, a key made at another issuer or a missing file stops the
 API with the reason.
 
@@ -138,14 +138,14 @@ the environment wins):
 | `ADMIN_ROLE`                                             | `store-admin`                  | the same                                  |
 | `INTROSPECTION_CLIENT_ID`, `INTROSPECTION_CLIENT_SECRET` | unset (off)                    | optional, both or neither                 |
 | `EXAMPLES_ENABLED`                                       | `true`                         | always off                                |
-| `PORT`                                                   | `8081`                         | `8080`                                    |
+| `PORT`                                                   | `8088`                         | `8080`                                    |
 
 The `store.auth` settings are checked when the API starts. A mistake stops it with the reason,
 for example `store.auth.issuer (ISSUER) must use https (plain http only on localhost)`, instead
 of every request failing later. A running API logs one line saying what it trusts:
 
 ```text
-Accepting access tokens from https://id.example.com for https://api.example.com (keys: …); admin role store-admin; introspection off; example routes off
+Accepting access tokens from https://auth.example.com for https://api.example.com (keys: …); admin role store-admin; introspection off; example routes off
 ```
 
 ## Security
@@ -198,12 +198,12 @@ given away. A service's `client_credentials` token is named after the client (`s
 
 ## Run
 
-At the identity server, register an API with identifier `http://localhost:8081` and scopes
+At the identity server, register an API with identifier `http://localhost:8081` (a name only: the API runs on 8088) and scopes
 `store.read` and `store.write`. For the catalogue admin, add an application role `store-admin`
 with "assert roles" on.
 
 ```sh
-./mvnw spring-boot:run   # http://localhost:8081
+./mvnw spring-boot:run   # http://localhost:8088
 ./mvnw test
 ```
 
